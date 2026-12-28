@@ -1,6 +1,7 @@
 #ifndef GAMEPAD_H
 #define GAMEPAD_H
 
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -12,13 +13,14 @@
 #define IO_Y ADC1_CHANNEL_7
 #define IO_X ADC1_CHANNEL_6
 #define MENU 13
-#endif
-
+#define L_BTN 36
+#define R_BTN 34
+#else
 #define L_BTN 36
 #define R_BTN 34
 #define MENU 35
+#endif
 
-// I2C Configuration
 #define I2C_SDA 21
 #define I2C_SCL 22
 #define I2C_MASTER_FREQUENCY 100000
@@ -45,9 +47,9 @@ typedef struct {
   uint8_t values[GAMEPAD_INPUT_MAX];
 } input_gamepad_state;
 
-void gamepad_init();
-void input_gamepad_terminate();
+void gamepad_init(void);
+void input_gamepad_terminate(void);
 void gamepad_read(input_gamepad_state *out_state);
-input_gamepad_state gamepad_input_read_raw();
+input_gamepad_state gamepad_input_read_raw(void);
 
 #endif

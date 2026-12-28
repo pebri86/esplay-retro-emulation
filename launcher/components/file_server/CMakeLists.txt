@@ -1,11 +1,10 @@
 set(include_dirs "include")
 
-set(srcs 
+set(srcs
     "uri_encode.c"
     "file_server.c")
 
 idf_component_register(SRCS "${srcs}"
                     INCLUDE_DIRS "${include_dirs}"
-                    EMBED_FILES "favicon.ico"
-                    EMBED_FILES "upload_script.mini.html"
+                    EMBED_FILES "favicon.ico" "web_style.css" "web_app.js"
                     REQUIRES esp_http_server vfs fatfs appfs)

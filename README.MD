@@ -1,9 +1,9 @@
- # ESPlay Retro Emulation 
-![retro-emulation](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/master/docs/retro_emulation.png) 
+# ESPlay Retro Emulation
+![retro-emulation](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/master/docs/retro_emulation.png)
 ----
 ![GitHub Repo stars](https://shields.moondinx.my.id/github/stars/pebri86/esplay-retro-emulation)
 
-[![GitHub release](https://img.shields.io/github/release/pebri86/esplay-retro-emulation.svg)](https://GitHub.com/pebri86/esplay-retro-emulation/releases/) 
+[![GitHub release](https://img.shields.io/github/release/pebri86/esplay-retro-emulation.svg)](https://GitHub.com/pebri86/esplay-retro-emulation/releases/)
 
 ![Github All Releases](https://img.shields.io/github/downloads/pebri86/esplay-retro-emulation/total.svg) ![Github Last Commit](https://img.shields.io/github/last-commit/pebri86/esplay-retro-emulation)
 
@@ -12,63 +12,108 @@ Description and Video Review
 ----------------------------
 <a href="http://www.youtube.com/watch?feature=player_embedded&v=NfbxcjU85Ac" target="_blank"><img src="https://i.ytimg.com/vi/NfbxcjU85Ac/hqdefault.jpg" alt="Youtube Video" width="480" height="320" border="10" /></a>
 
-This projects is a set of firmware for playing second and third generation gaming platform and to be runs on [esplay-micro-hardware], an ESP32 Devices with WROVER Module (4MB PSRAM) which you could find the details on my [hackaday] page. This hardware also commercially available on the [Makerfabs] Online Store. Due to small Flash ROM (only 4MB) currently only 3 game emulator could be bundled altough this device support 7 emulator including Atari, PC Engine, ZX-Spectrum, MSX, etc.
-The main feature of this projects is bundled as follow:
-- Nofrendo NES Emulator for play Nintendo ROM
-- GNUBoy for play GameBoy and GameBoy Color
-- SMSPlusGX could play Sega Master System, Game Gear and Coleco Vision ROM
-- In-Game menu on Emulator
-- <b>NEW!</b> Built-in Audio Player for playing music, support WAV, MP3, OGG, and FLAC audio files.
-- Esplay launcher, new code base using UGUI library
+This project contains the ESPlay 3.0 launcher and shared hardware SDK for [esplay-micro-hardware], an ESP32 WROVER device (with PSRAM) that is also commercially available from the [Makerfabs] Online Store. See the [hackaday] page for hardware details.
 
-Place your Audio files that supported (mp3, flac, wav and ogg) to audio folder on the root of sdcard, if folder not exist just created one and place audio files on them.
+Repository layout
+-----------------
+- `launcher/` - ESPlay 3.0 launcher built with ESP-IDF v5.5.x and LVGL 9.4.0.
+- `esplay-sdk/` - Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings) updated for ESP-IDF 5.5.x and `ugui`.
+- `launcher/components/file_server/` - Embedded HTTP file manager and AppFS application installer.
+
+Main features
+-------------
+- ESPlay Launcher 3.0 with a redesigned LVGL 9 UI: home cards, Applications, Games, Settings, Storage, Battery, and About pages.
+- Keypad-driven navigation using the ESPlay gamepad (D-pad, A, B, MENU, L/R).
+- Built-in Wi-Fi hotspot and responsive web file manager:
+  - Upload, browse, and delete files on the microSD card.
+  - Install and uninstall `.app` applications directly into AppFS flash storage.
+  - Modern web UI with embedded CSS/JS assets (no SD card dependency for the UI).
+- Settings for brightness (10-100), audio volume (0-100), and Wi-Fi hotspot, persisted across reboots.
+- Battery status/charging display, SD card and AppFS storage information, and deep-sleep power-off.
+- Updated partition layout for 16 MB flash: `launcher` factory app (0x1F0000), `appfs` (0xDD0000), and `coredump`.
+- Updated hardware drivers for ESP-IDF v5.5.x (ESP-IDF 5.5.1 tested) and LVGL 9.4.0.
+
+Place your audio files (mp3, flac, wav, ogg) in the `audio` folder on the root of the SD card. If the folder does not exist, create it and place the files there.
 
 ![esplay-audio1](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/staging/docs/esplay_audio1.jpg)
 
 ![esplay-audio2](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/staging/docs/esplay_audio2.jpg)
 
+Launcher and Web File Manager
+-----------------------------
+ESPlay Launcher starts its own Wi-Fi access point:
+
+- SSID: `ESPLAY`
+- Password: `esplay123!`
+- Channel: `6`
+- Max clients: `2`
+- Web UI: `http://192.168.4.1`
+
+The Wi-Fi hotspot is enabled by default and can be toggled in **Settings > Wi-Fi Hotspot**. From the web UI you can:
+
+- Upload files to the SD card (up to 128 MB per upload) under any folder path, e.g. `roms/game.nes`.
+- Delete individual files on the SD card.
+- Install `.app` packages into AppFS and uninstall installed applications.
+- View SD card and AppFS free space.
+
+The launcher lists `.app` entries under **Applications** and `.emu` / `.game` entries under **Games**.
+
+Controls
+--------
+- Home: Left/Right moves between cards, A opens, MENU opens Settings.
+- Lists: Up/Down scrolls, A launches, B goes back, MENU opens Settings.
+- Settings: Up/Down moves, Left/Right adjusts brightness/volume or toggles Wi-Fi, A opens Storage, Battery, About, or Power Off.
+
 Launcher Option
 ---------------
+The project provides ESPlay Launcher (by me) alongside the Retro-ESP32 launcher by [32teeth]. ESPlay Launcher includes the Wi-Fi AP and web interface described above for uploading ROMs and installing apps from a phone or computer.
 
-Now you have options to choose launcher, Retro-ESP32 launcher by [32teeth] or ESPlay launcher by me.
-ESPlay Launcher has Wifi AP options so you can upload rom by using web interface via phone or your computer.
-
-Here spoiler Retro-ESP32 launcher running on [esplay-micro-hardware]
+Here is the Retro-ESP32 launcher running on [esplay-micro-hardware]:
 ![esplay-micro-hardware](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/master/docs/esplay-retro-esp32.png)
 
 Compiling
 ---------
+The launcher is an ESP-IDF project. It has been migrated to **ESP-IDF v5.5.x** (tested with ESP-IDF 5.5.1) and **LVGL 9.4.0**.
 
-This code is an esp-idf project. You will need esp-idf to compile it. Newer versions of esp-idf may introduce incompatibilities with this code;
-for your reference, the code was tested against release/v3.3 branch of esp-idf.
-edit mkrelease.sh with correct location for your mkfw.
-Find mkfw tool in the base firmware in my repository.
+Prerequisites:
+- ESP-IDF v5.5.x installed and exported in your shell (`IDF_PATH` set and `idf.py` on `PATH`).
+- An ESP32 target configured for the ESPlay Micro hardware (16 MB flash partition table is used by default).
 
-Also to get compiling correctly you need ffmpeg installed on your system and included in the PATH Environment.
+Build and flash the launcher:
 
-edit mkrelease.sh to match your setup path(to match your location installation of esp-idf and clone of this repo). and simply execute mkrelease.sh
-then you'll find esplay-retro-emu.fw in the root of repo.
+```sh
+cd launcher
+idf.py set-target esp32
+idf.py build
+idf.py -p <PORT> flash monitor
+```
 
-run mkrelease.sh to compile and make an .fw file that could be flashed by base firmware bootloader. Place .fw file in esplay/firmware folder on sdcard, power on esplay device while press B button until bootloader screen appear. select .fw then A -> Start to flash firmware.
+Notes:
+- `launcher/CMakeLists.txt` adds `../esplay-sdk/` via `EXTRA_COMPONENT_DIRS`, so the updated `hal-drivers` and `ugui` components are picked up automatically.
+- Managed components (LVGL 9.4.0, `espressif/esp_lcd_ili9341` 2.0.2, and `espressif/cmake_utilities`) are fetched automatically into `launcher/managed_components/` via the ESP Component Registry.
+- `launcher/sdkconfig.defaults` enables performance optimization and the Montserrat fonts used by the UI.
+- The launcher partition table is defined in `launcher/partitions.csv` (16 MB flash layout).
+- The old `mkrelease.sh` / ESP-IDF v3.3 workflow is no longer used by this code base.
 
-Base firmware is a modified bootloader fork from odroid-go.
+Base firmware is a modified bootloader fork from odroid-go. If you use the legacy `.fw` flashing workflow, place the `.fw` file in the `esplay/firmware` folder on the SD card, power on the device while holding B until the bootloader screen appears, select the `.fw`, then A -> Start.
 
-ROM
----
-Extract skeleton.zip from docs, and copy to the root of sdcard. Please provide ROM by yourself and place them in the appropriate folder on sdcard.
+ROM and App Storage
+-------------------
+Format a microSD card as FAT32 and insert it into the device. The launcher mounts it at `/sd` and serves it through the web file manager. Place ROM files in the appropriate folders (or upload them via `http://192.168.4.1`) and install `.app` / game packages through **Applications** in the web UI. ROMs and copyrighted games are not included; provide your own.
 
 DONATION
 --------
-The software are free to use but we also accept small donation to make the project lives and continue development
+The software is free to use, but small donations are welcome to keep the project alive and under continued development.
 <a href="https://www.paypal.me/pebri86/1.99USD" target="_blank"><img src="https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/staging/docs/donate.jpeg" alt="Donate" /></a>
 
 Source Author and Special Thanks
--------------------------
-- Audio Player based on [ogo-shell] projects by [Passpartout], thank you very much for sharing awesome code.
-- All emulator based on [Go-Play] for Odroid-go by [OtherCrashOverride].
+--------------------------------
+- Audio Player based on [ogo-shell] projects by [Paspartout], thank you very much for sharing awesome code.
+- All emulators based on [Go-Play] for Odroid-go by [OtherCrashOverride].
+- UI based on [LVGL].
 
 All Contributors
-------------
+----------------
 Thanks to contribute your work for this project.
 - [32teeth]
 
@@ -78,7 +123,7 @@ Thanks to contribute your work for this project.
 [Paspartout]:https://github.com/Paspartout
 [OtherCrashOverride]:https://github.com/OtherCrashOverride
 [Go-Play]:https://github.com/OtherCrashOverride/go-play
+[LVGL]:https://github.com/lvgl/lvgl
 [esplay-micro-hardware]: https://github.com/pebri86/esplay_micro_hardware
 [Makerfabs]: https://www.makerfabs.com/esplay-micro.html
 [hackaday]: https://hackaday.io/project/166707-esplay-micro
-

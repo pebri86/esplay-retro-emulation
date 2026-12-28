@@ -1,4 +1,4 @@
-set(include_dirs "")
+set(include_dirs ".")
 
 set(srcs 
     "ugui.c")

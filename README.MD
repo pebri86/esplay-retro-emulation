@@ -17,7 +17,8 @@ This project contains the ESPlay 3.0 launcher and shared hardware SDK for [espla
 Repository layout
 -----------------
 - `launcher/` - ESPlay 3.0 launcher built with ESP-IDF v5.5.x and LVGL 9.4.0.
-- `esplay-sdk/` - Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings) updated for ESP-IDF 5.5.x and `ugui`.
+- `esplay-gnuboy/` - Game Boy / Game Boy Color emulator ported from `v2.1-esplay-micro`, updated as an AppFS-installable `.emu` emulator core with a built-in ROM selection menu and redesigned in-game menu.
+- `esplay-sdk/` - Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings, I2S audio) updated for ESP-IDF 5.5.x and `ugui`.
 - `launcher/components/file_server/` - Embedded HTTP file manager and AppFS application installer.
 
 Main features
@@ -26,7 +27,7 @@ Main features
 - Keypad-driven navigation using the ESPlay gamepad (D-pad, A, B, MENU, L/R).
 - Built-in Wi-Fi hotspot and responsive web file manager:
   - Upload, browse, and delete files on the microSD card.
-  - Install and uninstall `.app` applications directly into AppFS flash storage.
+  - Install and uninstall `.app` applications, `.emu` emulator cores and `.game` packages directly into AppFS flash storage.
   - Modern web UI with embedded CSS/JS assets (no SD card dependency for the UI).
 - Settings for brightness (10-100), audio volume (0-100), and Wi-Fi hotspot, persisted across reboots.
 - Battery status/charging display, SD card and AppFS storage information, and deep-sleep power-off.
@@ -57,6 +58,17 @@ The Wi-Fi hotspot is enabled by default and can be toggled in **Settings > Wi-Fi
 - View SD card and AppFS free space.
 
 The launcher lists `.app` entries under **Applications** and `.emu` / `.game` entries under **Games**.
+
+ESPlay GNUBoy
+-------------
+`esplay-gnuboy/` provides a Game Boy / Game Boy Color emulator as an AppFS-installable core:
+
+```sh
+cd esplay-gnuboy
+idf.py build
+```
+
+Install `esplay-gnuboy/build/esplay-gnuboy.emu` from the web UI **Installed Apps** page (it appears under **Games**). On launch the emulator shows a built-in ROM browser for `/sd/roms/gb` and `/sd/roms/gbc` (L/R switches folders, A starts, B exits to the launcher). The in-game MENU opens state save/load, reset, volume, brightness and exit options; saves are stored under `/sd/esplay/data/gb` or `/sd/esplay/data/gbc`. See `esplay-gnuboy/README.md` for details.
 
 Controls
 --------
@@ -99,7 +111,7 @@ Base firmware is a modified bootloader fork from odroid-go. If you use the legac
 
 ROM and App Storage
 -------------------
-Format a microSD card as FAT32 and insert it into the device. The launcher mounts it at `/sd` and serves it through the web file manager. Place ROM files in the appropriate folders (or upload them via `http://192.168.4.1`) and install `.app` / game packages through **Applications** in the web UI. ROMs and copyrighted games are not included; provide your own.
+Format a microSD card as FAT32 and insert it into the device. The launcher mounts it at `/sd` and serves it through the web file manager. Place ROM files in the appropriate folders (or upload them via `http://192.168.4.1`) and install `.app` / `.emu` / `.game` packages through **Installed Apps** in the web UI. ESPlay GNUBoy expects GB/GBC ROMs in `/sd/roms/gb` and `/sd/roms/gbc` and saves SRAM/states under `/sd/esplay/data/gb` and `/sd/esplay/data/gbc`. ROMs and copyrighted games are not included; provide your own.
 
 DONATION
 --------

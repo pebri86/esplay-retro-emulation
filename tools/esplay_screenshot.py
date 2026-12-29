@@ -85,6 +85,12 @@ def main():
     ap.add_argument("--out", default="esplay_screenshot.png")
     ap.add_argument("--timeout", type=float, default=90.0)
     ap.add_argument(
+        "--delay",
+        type=float,
+        default=0.3,
+        help="seconds to wait after opening the port before sending 'screenshot'",
+    )
+    ap.add_argument(
         "--hotkey",
         action="store_true",
         help="do not send the 'screenshot' command; wait for L+R hotkey on device",
@@ -108,7 +114,7 @@ def main():
             pass
         time.sleep(0.1)
         ser.reset_input_buffer()
-        next_cmd = time.time() + 0.3
+        next_cmd = time.time() + args.delay
         cmd_sent = args.hotkey
         if args.hotkey:
             print("waiting for L+R screenshot hotkey on device...")

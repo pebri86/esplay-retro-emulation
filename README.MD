@@ -97,6 +97,19 @@ Both emulator cores:
 - Automatic frameskip keeps the 60 Hz emulation/audio timeline stable when PPU rendering is heavy.
 - In-game MENU opens the NES menu; **Save & ROM Menu** saves state and returns to the ROM selector.
 
+### ESPlay Music (Audio Player)
+
+The audio player is maintained in its own repository: [pebri86/esplay-audio-player](https://github.com/pebri86/esplay-audio-player). It is packaged as an AppFS application (`audio-player.app`, listed under **Applications**).
+
+<img src="docs/audio-player.png" width="320" alt="ESPlay Music audio player">
+
+- Redesigned UI matching the ESPlay Launcher 3.0 theme (header, cards, accent colors, footer hints).
+- Playlist screen with track selection (Up/Down, A play, B back).
+- Real-time 16-band audio spectrum analyzer.
+- Album art from MP3 ID3 `APIC` frames and sidecar images (`cover.jpg/png/bmp`, `folder.*`, `<track>.*`) using LVGL JPEG/PNG/BMP decoders.
+- Playback from `/sd/audio`; supports the codecs provided by `acodecs` (MP3, FLAC, OGG, WAV, etc.).
+- Controls: A play/pause, B playlist, Left/Right previous/next, SELECT loop mode, L/R volume, MENU exit to launcher.
+
 ### Shared SDK / HAL
 
 - `hal-drivers`: LCD (ILI9341, 60 MHz SPI, DMA async flush), I2C gamepad, battery/power, SD card/FATFS, settings, and I2S audio amplifier driver.

@@ -18,6 +18,7 @@ Repository layout
 -----------------
 - `launcher/` - ESPlay 3.0 launcher built with ESP-IDF v5.5.x and LVGL 9.4.0.
 - `esplay-gnuboy/` - Game Boy / Game Boy Color emulator ported from `v2.1-esplay-micro`, updated as an AppFS-installable `.emu` emulator core with a built-in ROM selection menu and redesigned in-game menu.
+- `esplay-nofrendo/` - NES emulator (NoFrendo) ported from `v2.1-esplay-micro`, updated with the same AppFS `.emu` workflow, ROM selection menu, redesigned in-game menu and performance optimizations.
 - `esplay-sdk/` - Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings, I2S audio) updated for ESP-IDF 5.5.x and `ugui`.
 - `launcher/components/file_server/` - Embedded HTTP file manager and AppFS application installer.
 
@@ -70,6 +71,17 @@ idf.py build
 
 Install `esplay-gnuboy/build/esplay-gnuboy.emu` from the web UI **Installed Apps** page (it appears under **Games**). On launch the emulator shows a built-in ROM browser for `/sd/roms/gb` and `/sd/roms/gbc` (L/R switches folders, A starts, B exits to the launcher). The in-game MENU opens state save/load, reset, volume, brightness and exit options; saves are stored under `/sd/esplay/data/gb` or `/sd/esplay/data/gbc`. See `esplay-gnuboy/README.md` for details.
 
+ESPlay NoFrendo (NES)
+----------------------
+`esplay-nofrendo/` provides the NES emulator as an AppFS-installable core:
+
+```sh
+cd esplay-nofrendo
+idf.py build
+```
+
+Install `esplay-nofrendo/build/esplay-nofrendo.emu` from the web UI **Installed Apps** page (it appears under **Games**). On launch the emulator shows a built-in ROM browser for `/sd/roms/nes` (A starts, B exits to the launcher). The in-game MENU opens Continue, Save State, Load State, Reset Console, Volume, Brightness, Save & ROM Menu and Exit to Launcher. Saves/states are stored under `/sd/esplay/data/nes` and settings in `/sd/esplay/nofrendo.cfg`. See `esplay-nofrendo/README.MD` for details.
+
 Controls
 --------
 - Home: Left/Right moves between cards, A opens, MENU opens Settings.
@@ -111,7 +123,7 @@ Base firmware is a modified bootloader fork from odroid-go. If you use the legac
 
 ROM and App Storage
 -------------------
-Format a microSD card as FAT32 and insert it into the device. The launcher mounts it at `/sd` and serves it through the web file manager. Place ROM files in the appropriate folders (or upload them via `http://192.168.4.1`) and install `.app` / `.emu` / `.game` packages through **Installed Apps** in the web UI. ESPlay GNUBoy expects GB/GBC ROMs in `/sd/roms/gb` and `/sd/roms/gbc` and saves SRAM/states under `/sd/esplay/data/gb` and `/sd/esplay/data/gbc`. ROMs and copyrighted games are not included; provide your own.
+Format a microSD card as FAT32 and insert it into the device. The launcher mounts it at `/sd` and serves it through the web file manager. Place ROM files in the appropriate folders (or upload them via `http://192.168.4.1`) and install `.app` / `.emu` / `.game` packages through **Installed Apps** in the web UI. ESPlay GNUBoy expects GB/GBC ROMs in `/sd/roms/gb` and `/sd/roms/gbc` and saves SRAM/states under `/sd/esplay/data/gb` and `/sd/esplay/data/gbc`. ESPlay NoFrendo expects NES ROMs in `/sd/roms/nes` and saves under `/sd/esplay/data/nes`. ROMs and copyrighted games are not included; provide your own.
 
 DONATION
 --------

@@ -60,6 +60,10 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
 | --- | --- |
 | <img src="docs/settings.png" width="260" alt="Settings"> | <img src="docs/bat.png" width="260" alt="Battery"> |
 
+#### Web File Manager / AppFS installer
+
+<img src="docs/webapps.png" width="760" alt="ESPlay 3 Web File Manager - Installed Apps">
+
 ### Emulator cores (AppFS installable)
 
 Both emulator cores:

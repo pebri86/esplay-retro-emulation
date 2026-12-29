@@ -18,6 +18,7 @@
 #include "lvgl.h"
 #include "power.h"
 #include "sdcard.h"
+#include "screenshot.h"
 #include "sdkconfig.h"
 #include "settings.h"
 #include "ui.h"
@@ -46,6 +47,11 @@ static bool wifi_enabled = false;
 static bool wifi_initialized = false;
 static bool sdcard_ready = false;
 static uint32_t last_key = 0;
+static volatile bool screenshot_invalidated = false;
+
+static void launcher_screenshot_trigger(void) {
+  screenshot_invalidated = true;
+}
 
 int32_t launcher_brightness_get(void) { return brightness; }
 
@@ -398,6 +404,10 @@ static void init_network(void) {
 static void run_main_loop(void) {
   TickType_t last_ui_tick = xTaskGetTickCount();
   while (1) {
+    if (screenshot_invalidated) {
+      screenshot_invalidated = false;
+      lv_obj_invalidate(lv_screen_active());
+    }
     uint32_t time_till_next = lv_timer_handler();
     uint32_t delay = time_till_next > 10 ? 10 : time_till_next;
     if (delay < 2)
@@ -415,6 +425,8 @@ static void run_main_loop(void) {
 void app_main(void) {
   init_system_components();
   init_lvgl_display();
+  screenshot_init();
+  screenshot_set_trigger_cb(launcher_screenshot_trigger);
   init_network();
   run_main_loop();
 }

@@ -18,6 +18,7 @@
 #include "audio.h"
 #include "config.h"
 #include "display_nes.h"
+#include "screenshot.h"
 #include "gamepad.h"
 #include "menu.h"
 #include "power.h"
@@ -49,6 +50,7 @@ void app_main(void) {
   battery_level_init();
   gamepad_init();
   display_init();
+  screenshot_init();
 
   esp_err_t sd_err = sdcard_open(SD_BASE_PATH);
   if (sd_err != ESP_OK) {

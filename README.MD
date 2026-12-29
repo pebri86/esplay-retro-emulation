@@ -1,10 +1,10 @@
 # ESPlay Retro Emulation
 
-![retro-emulation](https://raw.githubusercontent.com/pebri86/esplay-retro-emulation/master/docs/retro_emulation.png)
+![ESPlay Launcher 3.0](docs/launcher.png)
 
 ----
 
-![GitHub Repo stars](https://shields.moondinx.my.id/github/stars/pebri86/esplay-retro-emulation)
+[![GitHub Repo stars](https://img.shields.io/github/stars/pebri86/esplay-retro-emulation)](https://github.com/pebri86/esplay-retro-emulation/stargazers)
 
 [![GitHub release](https://img.shields.io/github/release/pebri86/esplay-retro-emulation.svg)](https://GitHub.com/pebri86/esplay-retro-emulation/releases/)
 
@@ -18,6 +18,8 @@ ESPlay Retro Emulation is the software stack for [esplay-micro-hardware], an ESP
 
 The repository contains the ESPlay 3.0 launcher, the shared hardware SDK, and AppFS-installable emulator cores for Game Boy / Game Boy Color and NES.
 
+The screenshot above is captured from the ESPlay Launcher 3.0 running on the device (see [Screenshot Utility (UART)](#screenshot-utility-uart) to capture your own).
+
 ### Repository layout
 
 | Path | Description |
@@ -28,6 +30,8 @@ The repository contains the ESPlay 3.0 launcher, the shared hardware SDK, and Ap
 | `esplay-sdk/` | Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings, I2S audio) and `ugui` |
 | `launcher/components/appfs/` | AppFS filesystem component, bootloader wrapper and PC tools |
 | `launcher/components/file_server/` | Embedded HTTP file manager / web UI and AppFS upload handler |
+| `tools/` | Host utilities (`esplay_screenshot.py` for UART screenshot capture) |
+| `docs/` | README images / captured screenshots |
 
 ## Features
 
@@ -45,6 +49,16 @@ The repository contains the ESPlay 3.0 launcher, the shared hardware SDK, and Ap
 - Settings persisted in NVS: brightness (10-100), volume (0-100), Wi-Fi hotspot on/off, scale mode.
 - Battery/charging status, SD card and AppFS free space, deep-sleep power-off.
 - Robust AppFS installer: erases the complete reserved AppFS range before writing so non-4K-aligned HTTP chunks cannot corrupt uploaded binaries.
+
+#### Launcher screenshots
+
+| Home | Applications | Games |
+| --- | --- | --- |
+| <img src="docs/launcher.png" width="260" alt="Launcher Home"> | <img src="docs/apps.png" width="260" alt="Applications"> | <img src="docs/games.png" width="260" alt="Games"> |
+
+| Settings | Battery |
+| --- | --- |
+| <img src="docs/settings.png" width="260" alt="Settings"> | <img src="docs/bat.png" width="260" alt="Battery"> |
 
 ### Emulator cores (AppFS installable)
 
@@ -65,6 +79,10 @@ Both emulator cores:
 - Loads the selected ROM into PSRAM; SRAM saves, save states and RTC data are stored under `/sd/esplay/data/gb` or `/sd/esplay/data/gbc`.
 - Settings in `/sd/esplay/gnuboy.cfg` (last ROM, volume, brightness, scale).
 - In-game MENU opens the GNUBoy menu; **Save & ROM Menu** saves state and returns to the ROM selector.
+
+| GNUBoy ROM browser | GNUBoy in-game menu |
+| --- | --- |
+| <img src="docs/gnuboy.png" width="260" alt="GNUBoy ROM browser"> | <img src="docs/gb-menu.png" width="260" alt="GNUBoy in-game menu"> |
 
 #### ESPlay NoFrendo (NES)
 
@@ -160,6 +178,33 @@ Outputs:
 
 Both emulator projects use `../esplay-sdk/` shared components and the same `partitions.csv` layout and partition table offset (`0x9000`, MD5 disabled) as the launcher. This is required so settings, NVS and SD paths work when the binary is launched from AppFS.
 
+## Installing Launcher from GitHub Release
+
+Each GitHub release provides:
+
+- `esplay-launcher-full.bin` — complete merged firmware image (bootloader + partition table + OTA data + launcher), flash at `0x0`
+- `launcher.bin` — launcher application only, flash at `0x20000` (requires a compatible bootloader/partition table on the device)
+- `esplay-gnuboy.emu` and `esplay-nofrendo.emu` — AppFS emulator cores
+- `install_launcher.py` — cross-platform installer script
+- `esplay-3.0-release-pack.zip` — convenience bundle with all binaries, installer and `INSTALL.txt`
+
+Install the latest launcher firmware with the script (Python 3 required):
+
+```sh
+pip install esptool pyserial
+python tools/install_launcher.py --port COM8
+```
+
+On Linux/macOS use e.g. `--port /dev/ttyUSB0`. The script uses a local `esplay-launcher-full.bin` if present, otherwise downloads the latest release asset and flashes it at offset `0x0`.
+
+To flash only the launcher application image:
+
+```sh
+python tools/install_launcher.py --port COM8 --app-only
+```
+
+If you downloaded the release pack, run the included `install_launcher.py` from the extracted folder. After flashing, install the `.emu` emulator cores through the web UI **Installed Apps** page.
+
 ## Installing and Using Emulator Cores
 
 1. Build and flash the launcher to the device.
@@ -192,6 +237,29 @@ Both emulator projects use `../esplay-sdk/` shared components and the same `part
 
 - ROM menu: Up/Down select, A start/rescan, B exit to launcher.
 - In game: D-pad, A/B, START/SELECT, MENU opens in-game menu, hold MENU ~2 seconds to power off.
+
+## Screenshot Utility (UART)
+
+The launcher and both emulator cores include a UART screenshot utility in `hal-drivers` (`screenshot.c`). It captures the next full LCD frame (320x240 RGB565, RLE-compressed and streamed as base64 lines) and decodes it to a PNG on the host.
+
+Triggers:
+- **Serial command**: send the text line `screenshot`, `shot` or `scr` over UART0 at 115200 baud.
+- **Hotkey**: hold **L + R** for about 1 second on the device (works in the launcher and emulators).
+
+Capture to PNG with the bundled host tool:
+
+```sh
+pip install pyserial
+python tools/esplay_screenshot.py --port COM8 --out screenshot.png
+```
+
+By default the tool sends the `screenshot` command and retries until the device responds. If opening the serial port resets your board, use hotkey mode instead: keep the tool running, launch the app/emulator on the device, then hold **L + R** for about 1 second:
+
+```sh
+python tools/esplay_screenshot.py --port COM8 --out game.png --hotkey
+```
+
+The emulator cores must be rebuilt/uploaded with the screenshot support (the binaries in this repository already include it).
 
 ## Legacy Base Firmware / `.fw` Workflow
 

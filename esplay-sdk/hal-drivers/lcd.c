@@ -14,6 +14,7 @@
 #include "esp_lcd_panel_vendor.h"
 #include "freertos/FreeRTOS.h"
 #include "lcd.h"
+#include "screenshot.h"
 #include <stdio.h>
 
 #define LCD_HOST SPI2_HOST
@@ -122,5 +123,6 @@ esp_err_t lcd_draw(esp_lcd_panel_handle_t panel, int x1, int y1, int x2,
                    int y2, uint8_t *px_map) {
   if (!panel || !px_map)
     return ESP_ERR_INVALID_ARG;
+  screenshot_on_lcd_chunk(x1, y1, x2, y2, px_map);
   return esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, px_map);
 }

@@ -53,7 +53,7 @@ void audio_init(int sample_rate) {
 
   i2s_chan_config_t chan_cfg =
       I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM, I2S_ROLE_MASTER);
-  chan_cfg.dma_desc_num = 8;
+  chan_cfg.dma_desc_num = 12;
   chan_cfg.dma_frame_num = 512;
   chan_cfg.auto_clear = true;
 

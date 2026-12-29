@@ -1,6 +1,7 @@
 #include "menu.h"
 
 #include "audio.h"
+#include "config.h"
 #include "display_gb.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -169,12 +170,9 @@ static int load_rom_files(int tab, char ***files_out) {
 
 char *rom_select_menu(void) {
   int tab = 0;
-  char *last = settings_load_str(SettingRomPath);
-  if (last) {
-    if (strstr(last, ".gbc") || strstr(last, ".GBC"))
-      tab = 1;
-    free(last);
-  }
+  const char *last = gb_config_rom();
+  if (last && (strstr(last, ".gbc") || strstr(last, ".GBC")))
+    tab = 1;
 
   char **files = NULL;
   int count = load_rom_files(tab, &files);
@@ -263,7 +261,7 @@ static void draw_game_menu(int selected) {
       "Reset Console",
       "Volume",
       "Brightness",
-      "Save & Exit",
+      "Save & ROM Menu",
       "Exit to Launcher",
   };
 
@@ -292,9 +290,7 @@ static void draw_game_menu(int selected) {
       snprintf(line, sizeof(line), "%d%%", audio_volume_get());
       UG_PutString(LCD_WIDTH - 28 - text_width(line), y, line);
     } else if (i == IDX_BRIGHTNESS) {
-      int32_t brightness = 70;
-      settings_load(SettingBacklight, &brightness);
-      snprintf(line, sizeof(line), "%d%%", (int)brightness);
+      snprintf(line, sizeof(line), "%d%%", gb_config_brightness());
       UG_PutString(LCD_WIDTH - 28 - text_width(line), y, line);
     }
   }
@@ -337,17 +333,12 @@ int showMenu(void) {
       int dir = right ? 1 : -1;
       if (selected == IDX_VOLUME) {
         audio_volume_set(audio_volume_get() + dir * 5);
-        settings_save(SettingAudioVolume, audio_volume_get());
+        gb_config_set_volume(audio_volume_get());
+        gb_config_save();
       } else if (selected == IDX_BRIGHTNESS) {
-        int32_t brightness = 70;
-        settings_load(SettingBacklight, &brightness);
-        brightness += dir * 5;
-        if (brightness < 5)
-          brightness = 5;
-        if (brightness > 100)
-          brightness = 100;
-        settings_save(SettingBacklight, brightness);
-        display_set_brightness((int)brightness);
+        gb_config_set_brightness(gb_config_brightness() + dir * 5);
+        display_set_brightness(gb_config_brightness());
+        gb_config_save();
       }
     } else if (a) {
       switch (selected) {

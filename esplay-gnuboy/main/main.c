@@ -27,7 +27,9 @@
 #include "lcd.h"
 
 #include "audio.h"
+#include "config.h"
 #include "display_gb.h"
+#include "soc/rtc_cntl_reg.h"
 #include "gamepad.h"
 #include "menu.h"
 #include "power.h"
@@ -59,6 +61,7 @@ static const char *TAG = "gnuboy";
 
 static void PowerDown(void);
 static void exit_to_launcher(void);
+static void reboot_to_rom_menu(void);
 
 QueueHandle_t vidQueue;
 QueueHandle_t audioQueue;
@@ -82,10 +85,14 @@ void run_to_vblank(void) {
   }
 
   if ((frame % 2) == 0) {
-    xQueueSend(vidQueue, &framebuffer, portMAX_DELAY);
-    currentBuffer = currentBuffer ? 0 : 1;
-    framebuffer = displayBuffer[currentBuffer];
-    fb.ptr = (byte *)framebuffer;
+    /* Never block emulation on the (slow) LCD refresh: drop a frame if the
+     * video task is still busy so audio timing stays real-time. */
+    uint16_t *sendbuf = framebuffer;
+    if (xQueueSend(vidQueue, &sendbuf, 0) == pdTRUE) {
+      currentBuffer = currentBuffer ? 0 : 1;
+      framebuffer = displayBuffer[currentBuffer];
+      fb.ptr = (byte *)framebuffer;
+    }
   }
 
   rtc_tick();
@@ -114,12 +121,7 @@ void run_to_vblank(void) {
 
 void videoTask(void *arg) {
   (void)arg;
-  int32_t scale = SCALE_STRETCH;
-  if (settings_load(SettingScaleMode, &scale) != 0 || scale < SCALE_NONE ||
-      scale > SCALE_STRETCH) {
-    scale = SCALE_STRETCH;
-  }
-  scale_opt = (esplay_scale_option)scale;
+  scale_opt = (esplay_scale_option)gb_config_scale();
   videoTaskIsRunning = true;
 
   uint16_t *param;
@@ -147,8 +149,9 @@ void videoTask(void *arg) {
       case MENU_SAVE_EXIT:
         loader_state_save();
         sram_save();
-        leave = true;
+        rtc_save();
         resume_audio = false;
+        reboot_to_rom_menu();
         break;
 
       case MENU_RESET:
@@ -171,14 +174,14 @@ void videoTask(void *arg) {
 
       if (resume_audio) {
         audio_resume();
-        write_gb_frame(framebuffer, scale_opt);
+        display_show_game_frame(framebuffer, scale_opt);
       }
       showOverlay = 0;
       xQueueReceive(vidQueue, &param, portMAX_DELAY);
       continue;
     }
 
-    write_gb_frame(param, scale_opt);
+    display_show_game_frame(param, scale_opt);
     xQueueReceive(vidQueue, &param, portMAX_DELAY);
   }
 
@@ -254,6 +257,23 @@ static void exit_to_launcher(void) {
   esp_restart();
 }
 
+static void reboot_to_rom_menu(void) {
+  audio_terminate();
+  loader_unload();
+  display_clear(0);
+  display_flush();
+
+  /* Bootloader stores 0xA6000000 | fd in RTC_STORE0 when launching from
+   * AppFS. Re-arm it as 0xA5000000 | fd so the next reset boots this same
+   * emulator again and shows the ROM chooser. In factory mode RTC_STORE0 is
+   * not A6xxxxxx, so a plain restart returns to this app via factory. */
+  uint32_t rtc = REG_READ(RTC_CNTL_STORE0_REG);
+  if ((rtc & 0xFF000000) == 0xA6000000) {
+    REG_WRITE(RTC_CNTL_STORE0_REG, 0xA5000000 | (rtc & 0xFF));
+  }
+  esp_restart();
+}
+
 void app_main(void) {
   printf("ESPlay GNUBoy (%s %s).\n", __DATE__, __TIME__);
 
@@ -263,15 +283,13 @@ void app_main(void) {
   gamepad_init();
   display_init();
 
-  int32_t brightness = 70;
-  if (settings_load(SettingBacklight, &brightness) == 0) {
-    display_set_brightness((int)brightness);
-  }
-
   esp_err_t sd_err = sdcard_open(SD_BASE_PATH);
   if (sd_err != ESP_OK) {
     ESP_LOGW(TAG, "SD card mount failed: %s", esp_err_to_name(sd_err));
   }
+
+  gb_config_load();
+  display_set_brightness(gb_config_brightness());
 
   char *romPath = rom_select_menu();
   if (!romPath) {
@@ -279,29 +297,31 @@ void app_main(void) {
     return;
   }
 
-  settings_save_str(SettingRomPath, romPath);
+  gb_config_set_rom(romPath);
+  gb_config_save();
   ESP_LOGI(TAG, "Selected ROM: %s", romPath);
-  free(romPath);
 
   audio_init(AUDIO_SAMPLE_RATE);
+  audio_volume_set(gb_config_volume());
 
-  loader_init(NULL);
+  loader_init(romPath);
+  free(romPath);
 
-  displayBuffer[0] = heap_caps_malloc(
-      GAMEBOY_WIDTH * GAMEBOY_HEIGHT * sizeof(uint16_t),
-      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  displayBuffer[1] = heap_caps_malloc(
-      GAMEBOY_WIDTH * GAMEBOY_HEIGHT * sizeof(uint16_t),
-      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!displayBuffer[0] || !displayBuffer[1]) {
-    displayBuffer[0] = heap_caps_malloc(
-        GAMEBOY_WIDTH * GAMEBOY_HEIGHT * sizeof(uint16_t), MALLOC_CAP_8BIT);
-    displayBuffer[1] = heap_caps_malloc(
-        GAMEBOY_WIDTH * GAMEBOY_HEIGHT * sizeof(uint16_t), MALLOC_CAP_8BIT);
-  }
-  if (!displayBuffer[0] || !displayBuffer[1]) {
-    ESP_LOGE(TAG, "Failed to allocate display buffers");
-    abort();
+  size_t gb_buf_size = GAMEBOY_WIDTH * GAMEBOY_HEIGHT * sizeof(uint16_t);
+  for (int i = 0; i < 2; ++i) {
+    displayBuffer[i] = heap_caps_malloc(
+        gb_buf_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!displayBuffer[i]) {
+      displayBuffer[i] = heap_caps_malloc(
+          gb_buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (!displayBuffer[i]) {
+      displayBuffer[i] = heap_caps_malloc(gb_buf_size, MALLOC_CAP_8BIT);
+    }
+    if (!displayBuffer[i]) {
+      ESP_LOGE(TAG, "Failed to allocate display buffer %d", i);
+      abort();
+    }
   }
 
   framebuffer = displayBuffer[0];
@@ -312,8 +332,8 @@ void app_main(void) {
   vidQueue = xQueueCreate(1, sizeof(uint16_t *));
   audioQueue = xQueueCreate(1, sizeof(int16_t *));
 
-  xTaskCreatePinnedToCore(&videoTask, "videoTask", 1024 * 4, NULL, 5, NULL, 1);
-  xTaskCreatePinnedToCore(&audioTask, "audioTask", 2048, NULL, 5, NULL, 1);
+  xTaskCreatePinnedToCore(&videoTask, "videoTask", 1024 * 4, NULL, 4, NULL, 1);
+  xTaskCreatePinnedToCore(&audioTask, "audioTask", 2048, NULL, 6, NULL, 1);
 
   emu_reset();
 

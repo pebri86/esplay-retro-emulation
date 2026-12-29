@@ -800,6 +800,19 @@ static esp_err_t install_apps_handler(httpd_req_t *req) {
                            "Failed to allocate space in AppFS.");
   }
 
+  /* AppFS files cannot be overwritten in place: erase the entire reserved
+   * range up front so non-4K-aligned HTTP chunks never write onto stale bits. */
+  size_t erase_size =
+      ((req->content_len + APPFS_SECTOR_SIZE - 1) / APPFS_SECTOR_SIZE) *
+      APPFS_SECTOR_SIZE;
+  err = appfsErase(handle, 0, erase_size);
+  if (err != ESP_OK) {
+    appfsDeleteFile(name);
+    return send_error_page(req, "500 Internal Server Error",
+                           "Cannot erase app space",
+                           "Failed to prepare the AppFS space for writing.");
+  }
+
   size_t remaining = req->content_len;
   size_t address = 0;
   char *buf = server->scratch;
@@ -813,13 +826,6 @@ static esp_err_t install_apps_handler(httpd_req_t *req) {
     if (received <= 0) {
       failed = true;
       break;
-    }
-    if ((address % APPFS_SECTOR_SIZE) == 0) {
-      err = appfsErase(handle, address, APPFS_SECTOR_SIZE);
-      if (err != ESP_OK) {
-        failed = true;
-        break;
-      }
     }
     err = appfsWrite(handle, address, (uint8_t *)buf, (size_t)received);
     if (err != ESP_OK) {

@@ -30,6 +30,7 @@ static char *romfile = NULL;
 static char *sramfile = NULL;
 static char *rtcfile = NULL;
 static char *statefile = NULL;
+static const char *rom_override = NULL;
 
 static const char *SD_BASE_PATH = "/sd";
 
@@ -65,12 +66,8 @@ static int batt_table[256] = {0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0,
                               0};
 
 static int romsize_table[256] = {
-    2,   4,   8,   16,  32,  64,  128, 256, 512, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,   0,   0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0,   0,   0,   0,   0,   128, 128, 128};
+    [0] = 2,   [1] = 4,   [2] = 8,   [3] = 16,  [4] = 32,  [5] = 64,
+    [6] = 128, [7] = 256, [8] = 512, [83] = 128, [84] = 128, [85] = 128};
 
 static int ramsize_table[256] = {1, 1, 1, 4, 16, 4};
 
@@ -141,8 +138,12 @@ static void build_save_paths(const char *path) {
 }
 
 int rom_load(void) {
-  char *romPath = settings_load_str(SettingRomPath);
-  if (!romPath) {
+  char *romPath =
+      (rom_override && rom_override[0]) ? strdup(rom_override)
+                                        : settings_load_str(SettingRomPath);
+  if (!romPath || romPath[0] == '\0') {
+    if (romPath)
+      free(romPath);
     ESP_LOGE(TAG, "No ROM path selected");
     die("No ROM selected\n");
   }
@@ -392,8 +393,9 @@ void loader_unload(void) {
 }
 
 void loader_init(char *s) {
-  (void)s;
+  rom_override = s;
   rom_load();
+  rom_override = NULL;
   build_save_paths(romfile);
   rtc_load();
   sram_load();

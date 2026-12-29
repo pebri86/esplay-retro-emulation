@@ -43,7 +43,7 @@ The build produces:
 - `build/esplay-gnuboy.bin` - ESP-IDF application image
 - `build/esplay-gnuboy.emu` - copy of the app image named for AppFS installation
 
-The project uses the shared `../esplay-sdk` components (`hal-drivers` including the new ESP-IDF 5.5+/6.x I2S audio driver, plus `ugui`).
+The project uses the shared `../esplay-sdk` components (`hal-drivers` including the new ESP-IDF 5.5+/6.x I2S audio driver, plus `ugui`). It also uses the same custom `partitions.csv` layout and partition table offset (`0x9000`, MD5 disabled) as the launcher so NVS, settings and SD save paths work correctly when launched from AppFS.
 
 ## Installing into AppFS
 

@@ -8,13 +8,19 @@
 #include <stdio.h>
 #include <string.h>
 
-#define LCD_STRIP_ROWS 16
+#define LCD_STRIP_ROWS 40
+#define BLACK_PIXEL 0x0000
+#define NO_SRC 0xFFFF
 
 static const char *TAG = "gb-display";
 static esp_lcd_panel_handle_t panel = NULL;
 static uint16_t *frame_buffer = NULL;
 static uint16_t *strip_buffer = NULL;
 static SemaphoreHandle_t flush_sem = NULL;
+
+static uint16_t xmap[LCD_WIDTH];
+static uint16_t ymap[LCD_HEIGHT];
+static int map_scale = -1;
 
 static void flush_done_cb(void *ctx) {
   BaseType_t hp = pdFALSE;
@@ -73,6 +79,19 @@ void display_set_brightness(int percent) {
   lcd_set_brightness((uint8_t)percent);
 }
 
+static void send_strip(int y, int rows) {
+  xSemaphoreTake(flush_sem, 0);
+  esp_err_t err =
+      lcd_draw(panel, 0, y, LCD_WIDTH, y + rows, (uint8_t *)strip_buffer);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "lcd_draw failed: %s", esp_err_to_name(err));
+    return;
+  }
+  if (xSemaphoreTake(flush_sem, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    ESP_LOGW(TAG, "LCD flush timeout at row %d", y);
+  }
+}
+
 void display_flush(void) {
   if (!frame_buffer || !strip_buffer || !panel)
     return;
@@ -88,80 +107,101 @@ void display_flush(void) {
       uint16_t p = src[i];
       strip_buffer[i] = (uint16_t)((p >> 8) | (p << 8));
     }
-
-    xSemaphoreTake(flush_sem, 0);
-    esp_err_t err =
-        lcd_draw(panel, 0, y, LCD_WIDTH, y + rows, (uint8_t *)strip_buffer);
-    if (err != ESP_OK) {
-      ESP_LOGW(TAG, "lcd_draw failed: %s", esp_err_to_name(err));
-      continue;
-    }
-    if (xSemaphoreTake(flush_sem, pdMS_TO_TICKS(1000)) != pdTRUE) {
-      ESP_LOGW(TAG, "LCD flush timeout at row %d", y);
-    }
+    send_strip(y, rows);
   }
 }
 
-static uint16_t get_pixel(const uint16_t *buf, int x, int y, int w1, int h1,
-                          int w2, int h2, int x_ratio, int y_ratio) {
-  (void)h1;
-  (void)w2;
-  (void)h2;
-  int x2 = ((x * x_ratio) >> 16);
-  int y2 = ((y * y_ratio) >> 16);
-  return buf[(y2 * w1) + x2];
+static void build_maps(esplay_scale_option scale) {
+  int x_ratio;
+  int y_ratio;
+  int xpos = 0;
+  int ypos = 0;
+  int out_w = LCD_WIDTH;
+  int out_h = LCD_HEIGHT;
+
+  if (scale == SCALE_NONE) {
+    xpos = (LCD_WIDTH - GB_FRAME_WIDTH) / 2;
+    ypos = (LCD_HEIGHT - GB_FRAME_HEIGHT) / 2;
+    for (int x = 0; x < LCD_WIDTH; ++x) {
+      xmap[x] = (x >= xpos && x < xpos + GB_FRAME_WIDTH)
+                    ? (uint16_t)(x - xpos)
+                    : NO_SRC;
+    }
+    for (int y = 0; y < LCD_HEIGHT; ++y) {
+      ymap[y] = (y >= ypos && y < ypos + GB_FRAME_HEIGHT)
+                    ? (uint16_t)(y - ypos)
+                    : NO_SRC;
+    }
+    map_scale = scale;
+    return;
+  }
+
+  if (scale == SCALE_FIT) {
+    out_h = LCD_HEIGHT;
+    out_w = GB_FRAME_WIDTH + (LCD_HEIGHT - GB_FRAME_HEIGHT);
+    xpos = (LCD_WIDTH - out_w) / 2;
+  }
+
+  x_ratio = (int)((GB_FRAME_WIDTH << 16) / out_w) + 1;
+  y_ratio = (int)((GB_FRAME_HEIGHT << 16) / out_h) + 1;
+
+  for (int x = 0; x < LCD_WIDTH; ++x) {
+    if (x < xpos || x >= xpos + out_w) {
+      xmap[x] = NO_SRC;
+    } else {
+      int sx = ((x - xpos) * x_ratio) >> 16;
+      if (sx >= GB_FRAME_WIDTH)
+        sx = GB_FRAME_WIDTH - 1;
+      xmap[x] = (uint16_t)sx;
+    }
+  }
+  for (int y = 0; y < LCD_HEIGHT; ++y) {
+    int sy = (y * y_ratio) >> 16;
+    if (sy >= GB_FRAME_HEIGHT)
+      sy = GB_FRAME_HEIGHT - 1;
+    ymap[y] = (uint16_t)sy;
+  }
+  map_scale = scale;
 }
 
-void write_gb_frame(const uint16_t *data, esplay_scale_option scale) {
-  if (!frame_buffer)
-    return;
-
-  if (data == NULL) {
-    memset(frame_buffer, 0, LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t));
+/* Render a 160x144 GB frame directly into the SPI DMA strips. This avoids
+ * writing/reading a full 320x240 PSRAM frame buffer for every game frame. */
+void display_show_game_frame(const uint16_t *data, esplay_scale_option scale) {
+  if (!data) {
+    display_clear(0);
     display_flush();
     return;
   }
+  if (!strip_buffer || !panel)
+    return;
 
-  if (scale == SCALE_NONE) {
-    int xpos = (LCD_WIDTH - GB_FRAME_WIDTH) / 2;
-    int ypos = (LCD_HEIGHT - GB_FRAME_HEIGHT) / 2;
-    memset(frame_buffer, 0, LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t));
-    for (int y = 0; y < GB_FRAME_HEIGHT; ++y) {
-      memcpy(&frame_buffer[(y + ypos) * LCD_WIDTH + xpos],
-             &data[y * GB_FRAME_WIDTH], GB_FRAME_WIDTH * sizeof(uint16_t));
-    }
-  } else {
-    int outputWidth = LCD_WIDTH;
-    int outputHeight = LCD_HEIGHT;
-    int xpos = 0;
+  if ((int)scale != map_scale)
+    build_maps(scale);
 
-    if (scale == SCALE_FIT) {
-      outputHeight = LCD_HEIGHT;
-      outputWidth = GB_FRAME_WIDTH + (LCD_HEIGHT - GB_FRAME_HEIGHT);
-      xpos = (LCD_WIDTH - outputWidth) / 2;
-    }
+  for (int y0 = 0; y0 < LCD_HEIGHT; y0 += LCD_STRIP_ROWS) {
+    int rows = LCD_STRIP_ROWS;
+    if (y0 + rows > LCD_HEIGHT)
+      rows = LCD_HEIGHT - y0;
 
-    int x_ratio = (int)((GB_FRAME_WIDTH << 16) / outputWidth) + 1;
-    int y_ratio = (int)((GB_FRAME_HEIGHT << 16) / outputHeight) + 1;
-
-    if (xpos > 0) {
-      for (int y = 0; y < LCD_HEIGHT; ++y) {
-        uint16_t *dst = &frame_buffer[y * LCD_WIDTH];
-        for (int x = 0; x < xpos; ++x)
-          dst[x] = 0;
-        for (int x = xpos + outputWidth; x < LCD_WIDTH; ++x)
-          dst[x] = 0;
+    uint16_t *dst_row = strip_buffer;
+    for (int r = 0; r < rows; ++r) {
+      uint16_t sy = ymap[y0 + r];
+      if (sy == NO_SRC) {
+        memset(dst_row, 0, LCD_WIDTH * sizeof(uint16_t));
+      } else {
+        const uint16_t *src = data + (size_t)sy * GB_FRAME_WIDTH;
+        for (int x = 0; x < LCD_WIDTH; ++x) {
+          uint16_t sx = xmap[x];
+          uint16_t p = (sx == NO_SRC) ? BLACK_PIXEL : src[sx];
+          dst_row[x] = (uint16_t)((p >> 8) | (p << 8));
+        }
       }
+      dst_row += LCD_WIDTH;
     }
-
-    for (int y = 0; y < outputHeight; ++y) {
-      uint16_t *dst = &frame_buffer[y * LCD_WIDTH + xpos];
-      for (int x = 0; x < outputWidth; ++x) {
-        dst[x] = get_pixel(data, x, y, GB_FRAME_WIDTH, GB_FRAME_HEIGHT,
-                           outputWidth, outputHeight, x_ratio, y_ratio);
-      }
-    }
+    send_strip(y0, rows);
   }
+}
 
-  display_flush();
+void write_gb_frame(const uint16_t *data, esplay_scale_option scale) {
+  display_show_game_frame(data, scale);
 }

@@ -27,6 +27,7 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
 | `launcher/` | ESPlay 3.0 launcher with LVGL 9.4 UI, Wi-Fi hotspot, embedded web file manager and AppFS installer |
 | `esplay-gnuboy/` | Game Boy / Game Boy Color emulator (GNUBoy) as an AppFS `.emu` core |
 | `esplay-nofrendo/` | NES emulator (NoFrendo) as an AppFS `.emu` core |
+| `esplay-smsplusgx/` | Sega Master System / Game Gear emulator (SMS Plus GX) as an AppFS `.emu` core |
 | `esplay-sdk/` | Shared components: `hal-drivers` (LCD, gamepad, power/battery, SD card, settings, I2S audio) and `ugui` |
 | `launcher/components/appfs/` | AppFS filesystem component, bootloader wrapper and PC tools |
 | `launcher/components/file_server/` | Embedded HTTP file manager / web UI and AppFS upload handler |
@@ -97,6 +98,15 @@ Both emulator cores:
 - Automatic frameskip keeps the 60 Hz emulation/audio timeline stable when PPU rendering is heavy.
 - In-game MENU opens the NES menu; **Save & ROM Menu** saves state and returns to the ROM selector.
 
+#### ESPlay SMS Plus GX (Sega Master System / Game Gear)
+
+- Master System (`.sms`) and Game Gear (`.gg`) ROMs.
+- ROM browser: `/sd/roms/sms` (SMS tab) and `/sd/roms/gg` (GG tab); L/R switches folders.
+- Save states and battery SRAM under `/sd/esplay/data/sms` or `/sd/esplay/data/gg`.
+- Settings in `/sd/esplay/smsplusgx.cfg` (last ROM, volume, brightness, scale).
+- Automatic frameskip keeps the 60 Hz emulation/audio timeline stable; direct DMA strip rendering.
+- In-game MENU opens the SMS Plus GX menu; **Save & ROM Menu** saves state and returns to the ROM selector.
+
 ### ESPlay Music (Audio Player)
 
 The audio player is maintained in its own repository: [pebri86/esplay-audio-player](https://github.com/pebri86/esplay-audio-player). It is packaged as an AppFS application (`audio-player.app`, listed under **Applications**).
@@ -124,17 +134,22 @@ Format a microSD card as FAT32 and insert it into the device. The launcher mount
 ├── roms/
 │   ├── gb/        # .gb ROMs
 │   ├── gbc/       # .gbc ROMs
-│   └── nes/       # .nes ROMs
+│   ├── nes/       # .nes ROMs
+│   ├── sms/       # .sms ROMs
+│   └── gg/        # .gg ROMs
 └── esplay/
     ├── gnuboy.cfg
     ├── nofrendo.cfg
+    ├── smsplusgx.cfg
     └── data/
         ├── gb/    # .sav, .state, .rtc for GB ROMs
         ├── gbc/   # .sav, .state, .rtc for GBC ROMs
-        └── nes/   # .sav, .nes.sav state/battery files for NES ROMs
+        ├── nes/   # .sav, .nes.sav state/battery files for NES ROMs
+        ├── sms/   # .sav battery and .state files for SMS ROMs
+        └── gg/    # .sav battery and .state files for Game Gear ROMs
 ```
 
-Missing save folders are created by the emulators when possible. ROMs can be uploaded through the launcher web file manager into `roms/gb`, `roms/gbc` or `roms/nes`.
+Missing save folders are created by the emulators when possible. ROMs can be uploaded through the launcher web file manager into `roms/gb`, `roms/gbc`, `roms/nes`, `roms/sms` or `roms/gg`.
 
 ## Building
 
@@ -193,7 +208,19 @@ Outputs:
 - `build/esplay-nofrendo.bin`
 - `build/esplay-nofrendo.emu` (AppFS package)
 
-Both emulator projects use `../esplay-sdk/` shared components and the same `partitions.csv` layout and partition table offset (`0x9000`, MD5 disabled) as the launcher. This is required so settings, NVS and SD paths work when the binary is launched from AppFS.
+### ESPlay SMS Plus GX (Sega Master System / Game Gear)
+
+```sh
+cd esplay-smsplusgx
+idf.py set-target esp32
+idf.py build
+```
+
+Outputs:
+- `build/esplay-smsplusgx.bin`
+- `build/esplay-smsplusgx.emu` (AppFS package)
+
+All emulator projects use `../esplay-sdk/` shared components and the same `partitions.csv` layout and partition table offset (`0x9000`, MD5 disabled) as the launcher. This is required so settings, NVS and SD paths work when the binary is launched from AppFS.
 
 ## Installing Launcher from GitHub Release
 
@@ -230,7 +257,7 @@ If you downloaded the release pack, run the included `install_launcher.py` from 
    - Password: `esplay123!`
 3. Open `http://192.168.4.1` in a browser.
 4. Upload ROMs to the SD card (for example `roms/gb/`, `roms/gbc/`, `roms/nes/`).
-5. Open **Installed Apps**, choose the emulator package (`esplay-gnuboy/build/esplay-gnuboy.emu` or `esplay-nofrendo/build/esplay-nofrendo.emu`) and install it as `esplay-gnuboy.emu` / `esplay-nofrendo.emu`.
+5. Open **Installed Apps**, choose the emulator package (`esplay-gnuboy/build/esplay-gnuboy.emu`, `esplay-nofrendo/build/esplay-nofrendo.emu`, or `esplay-smsplusgx/build/esplay-smsplusgx.emu`) and install it as `esplay-gnuboy.emu`, `esplay-nofrendo.emu` or `esplay-smsplusgx.emu`.
    - `.emu` / `.game` entries appear under **Games** in the launcher.
    - `.app` entries appear under **Applications**.
 6. Launch the emulator from the launcher, choose a ROM in the built-in ROM browser, and play.
@@ -255,9 +282,14 @@ If you downloaded the release pack, run the included `install_launcher.py` from 
 - ROM menu: Up/Down select, A start/rescan, B exit to launcher.
 - In game: D-pad, A/B, START/SELECT, MENU opens in-game menu, hold MENU ~2 seconds to power off.
 
+### SMS Plus GX (Sega Master System / Game Gear)
+
+- ROM menu: Up/Down select, Left/Right switch SMS/GG folder, A start/rescan, B exit to launcher.
+- In game: D-pad, A/B (buttons 2/1), START/SELECT (Start/Pause), MENU opens in-game menu, hold MENU ~2 seconds to power off.
+
 ## Screenshot Utility (UART)
 
-The launcher and both emulator cores include a UART screenshot utility in `hal-drivers` (`screenshot.c`). It captures the next full LCD frame (320x240 RGB565, RLE-compressed and streamed as base64 lines) and decodes it to a PNG on the host.
+The launcher and all emulator cores include a UART screenshot utility in `hal-drivers` (`screenshot.c`). It captures the next full LCD frame (320x240 RGB565, RLE-compressed and streamed as base64 lines) and decodes it to a PNG on the host.
 
 Triggers:
 - **Serial command**: send the text line `screenshot`, `shot` or `scr` over UART0 at 115200 baud.
@@ -287,7 +319,7 @@ Base firmware is a modified bootloader fork from odroid-go. If you still use the
 - Use ESP-IDF **v5.5.x or newer**; the emulator projects were verified with ESP-IDF v6.1. Keep the launcher and emulator projects on a compatible IDF version.
 - Both emulator cores avoid NVS writes while running from AppFS. Their settings and last-ROM path are stored under `/sd/esplay/*.cfg`.
 - If an AppFS emulator crashes immediately when launched, verify it was built from this source tree (matching partition table offset `0x9000`) and was uploaded with the fixed launcher.
-- If no ROMs appear, check the SD card is FAT32 and mounted, and verify the folder names (`/sd/roms/gb`, `/sd/roms/gbc`, `/sd/roms/nes`).
+- If no ROMs appear, check the SD card is FAT32 and mounted, and verify the folder names (`/sd/roms/gb`, `/sd/roms/gbc`, `/sd/roms/nes`, `/sd/roms/sms`, `/sd/roms/gg`).
 - Provide your own ROMs; no copyrighted ROMs are included.
 
 ## Donation

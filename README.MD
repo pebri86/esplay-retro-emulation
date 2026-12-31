@@ -24,7 +24,7 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
 
 | Path | Description |
 | --- | --- |
-| `launcher/` | ESPlay 3.0 launcher with LVGL 9.4 UI, Wi-Fi hotspot, embedded web file manager and AppFS installer |
+| `launcher/` | ESPlay 3.0 launcher with LVGL 9.4 UI, Wi-Fi hotspot/STA modes, embedded web file manager and AppFS installer |
 | `esplay-gnuboy/` | Game Boy / Game Boy Color emulator (GNUBoy) as an AppFS `.emu` core |
 | `esplay-nofrendo/` | NES emulator (NoFrendo) as an AppFS `.emu` core |
 | `esplay-smsplusgx/` | Sega Master System / Game Gear emulator (SMS Plus GX) as an AppFS `.emu` core |
@@ -38,16 +38,21 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
 
 ### ESPlay Launcher 3.0
 
-- Redesigned LVGL 9.4 UI with Home, Applications, Games, Settings, Storage, Battery and About pages.
+- Redesigned LVGL 9.4 UI with Home, Applications, Games, Settings, Wi-Fi, Wi-Fi Networks, Storage, Battery and About pages.
 - Gamepad navigation: D-pad, A, B, MENU, L/R.
-- Built-in Wi-Fi access point and responsive web file manager:
-  - SSID: `ESPLAY`
-  - Password: `esplay123!`
-  - Web UI: `http://192.168.4.1`
+- Wi-Fi configuration in **Settings > Wi-Fi**:
+  - **Hotspot (AP)** mode with SSID `ESPLAY` and a configurable password (default `esplay123!`); leave the password empty for an open hotspot.
+  - **Connect (STA)** mode with network scanning, signal strength display, and password entry for secured networks.
+  - **Off** mode to disable Wi-Fi.
+  - On-screen keyboard navigated with the gamepad (D-pad, A select, B cancel) for editing the hotspot password and STA password; supports letters, digits, symbols, Shift, Space, Delete and Clear.
+  - Connection info card showing status, SSID, IP address and web UI URL (STA IP / `http://<ip>` when connected, or `http://192.168.4.1` in hotspot mode).
+- Built-in responsive web file manager (can be toggled on/off from **Settings > Wi-Fi > File Server**):
+  - Hotspot mode: connect to `ESPLAY` (default password `esplay123!`) and open `http://192.168.4.1`.
+  - STA mode: connect to an available network and open the displayed `http://<ip>` URL.
   - Upload, browse and delete files on the microSD card.
   - Install/uninstall `.app`, `.emu` and `.game` packages into AppFS flash storage.
   - Embedded CSS/JS web UI (no SD card files required for the web UI).
-- Settings persisted in NVS: brightness (10-100), volume (0-100), Wi-Fi hotspot on/off, scale mode.
+- Settings persisted in NVS: brightness (10-100), volume (0-100), Wi-Fi mode, hotspot password, STA SSID/password, file server on/off, scale mode.
 - Battery/charging status, SD card and AppFS free space, deep-sleep power-off.
 - Robust AppFS installer: erases the complete reserved AppFS range before writing so non-4K-aligned HTTP chunks cannot corrupt uploaded binaries.
 
@@ -174,7 +179,7 @@ idf.py build
 idf.py -p <PORT> flash monitor
 ```
 
-Managed components (LVGL 9.4.0, `espressif/esp_lcd_ili9341` 2.0.2 and `espressif/cmake_utilities`) are fetched automatically into `launcher/managed_components/` through the ESP Component Registry. `launcher/CMakeLists.txt` adds `../esplay-sdk/` via `EXTRA_COMPONENT_DIRS`.
+Managed components (LVGL 9.4.0, `espressif/esp_lcd_ili9341` 2.0.2 and `espressif/cmake_utilities`) are fetched automatically into `launcher/managed_components/` through the ESP Component Registry. `launcher/CMakeLists.txt` adds `../esplay-sdk/` via `EXTRA_COMPONENT_DIRS`. `launcher/sdkconfig.defaults` sets a 64 KB LVGL memory pool (`CONFIG_LV_MEM_SIZE_KILOBYTES=64`) for the Wi-Fi list and on-screen keyboard.
 
 The launcher partition table (`launcher/partitions.csv`) uses a 16 MB flash layout:
 
@@ -252,10 +257,10 @@ If you downloaded the release pack, run the included `install_launcher.py` from 
 ## Installing and Using Emulator Cores
 
 1. Build and flash the launcher to the device.
-2. Power on the ESPlay Micro and connect a phone/computer to the Wi-Fi AP:
-   - SSID: `ESPLAY`
-   - Password: `esplay123!`
-3. Open `http://192.168.4.1` in a browser.
+2. Power on the ESPlay Micro, open **Settings > Wi-Fi**, ensure **File Server** is ON, and either:
+   - Use **Hotspot** mode and connect a phone/computer to Wi-Fi SSID `ESPLAY` with the configured hotspot password (default `esplay123!`), then open `http://192.168.4.1`; or
+   - Use **Connect** mode, select a network under **Wi-Fi Networks**, enter its password if secured, and open the `http://<ip>` URL shown on the Wi-Fi page.
+3. Open the web UI in a browser.
 4. Upload ROMs to the SD card (for example `roms/gb/`, `roms/gbc/`, `roms/nes/`).
 5. Open **Installed Apps**, choose the emulator package (`esplay-gnuboy/build/esplay-gnuboy.emu`, `esplay-nofrendo/build/esplay-nofrendo.emu`, or `esplay-smsplusgx/build/esplay-smsplusgx.emu`) and install it as `esplay-gnuboy.emu`, `esplay-nofrendo.emu` or `esplay-smsplusgx.emu`.
    - `.emu` / `.game` entries appear under **Games** in the launcher.
@@ -270,7 +275,9 @@ If you downloaded the release pack, run the included `install_launcher.py` from 
 
 - Home: Left/Right moves between cards, A opens, MENU opens Settings.
 - Lists: Up/Down scrolls, A launches, B goes back, MENU opens Settings.
-- Settings: Up/Down moves, Left/Right adjusts brightness/volume or toggles Wi-Fi, A opens Storage, Battery, About, or Power Off.
+- Settings: Up/Down moves, Left/Right adjusts brightness/volume, cycles Wi-Fi mode (Off/Hotspot/Connect), or toggles File Server, A opens Wi-Fi, Storage, Battery, About, or Power Off.
+- Wi-Fi page: Up/Down moves through the list, Left/Right changes mode/toggles file server, A opens the password keyboard or network scanner. Wi-Fi Networks: Up/Down selects a network, A connects (opens password keyboard for secured networks), B goes back.
+- On-screen keyboard: D-pad moves between keys, A selects a key, B cancels; Shift toggles case, `123#` switches to symbols, Del deletes the last character, Clear empties the field, and OK confirms.
 
 ### GNUBoy
 

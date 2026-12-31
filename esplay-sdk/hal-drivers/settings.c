@@ -26,11 +26,13 @@ static nvs_handle_t handle;
 static bool settings_ready = false;
 
 static const KeyType settings_types[SettingMax] = {
-    TypeInt, TypeInt, TypeInt, TypeStr, TypeInt, TypeInt, TypeInt};
+    TypeInt, TypeInt, TypeInt, TypeStr, TypeInt, TypeInt, TypeInt,
+    TypeInt, TypeStr, TypeStr, TypeStr, TypeInt};
 
 static const char *const settings_keys[SettingMax] = {
-    "volume", "backlight", "playmode", "rom_name",
-    "scale",  "wifi",      "scale_alg"};
+    "volume", "backlight", "playmode", "rom_name", "scale",
+    "wifi", "scale_alg", "wifi_mode", "wifi_pass", "wifi_ssid",
+    "wifi_sta_pass", "file_server"};
 
 static bool valid_int_setting(Setting setting) {
   return setting >= 0 && setting < SettingMax &&

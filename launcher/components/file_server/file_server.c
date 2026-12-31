@@ -917,9 +917,10 @@ static esp_err_t delete_post_handler(httpd_req_t *req) {
   return ESP_OK;
 }
 
-esp_err_t start_file_server(const char *base_path) {
-  static struct file_server_data *server_data = NULL;
+static struct file_server_data *server_data = NULL;
+static httpd_handle_t server_handle = NULL;
 
+esp_err_t start_file_server(const char *base_path) {
   if (!base_path || strcmp(base_path, "/sd") != 0)
     return ESP_ERR_INVALID_ARG;
   if (server_data)
@@ -942,6 +943,7 @@ esp_err_t start_file_server(const char *base_path) {
     server_data = NULL;
     return ESP_FAIL;
   }
+  server_handle = server;
 
   const httpd_uri_t uris[] = {
       {.uri = "/upload/*",
@@ -972,5 +974,19 @@ esp_err_t start_file_server(const char *base_path) {
   }
 
   ESP_LOGI(TAG, "File server started");
+  return ESP_OK;
+}
+
+esp_err_t stop_file_server(void) {
+  if (!server_handle && !server_data)
+    return ESP_ERR_INVALID_STATE;
+
+  if (server_handle) {
+    httpd_stop(server_handle);
+    server_handle = NULL;
+  }
+  free(server_data);
+  server_data = NULL;
+  ESP_LOGI(TAG, "File server stopped");
   return ESP_OK;
 }

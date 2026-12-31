@@ -37,6 +37,11 @@ typedef enum Setting {
   SettingScaleMode,
   SettingWifi,
   SettingAlg,
+  SettingWifiMode,
+  SettingWifiPass,
+  SettingWifiSsid,
+  SettingWifiStaPass,
+  SettingFileServer,
   SettingMax,
 } Setting;
 

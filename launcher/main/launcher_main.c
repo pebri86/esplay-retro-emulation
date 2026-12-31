@@ -1,6 +1,5 @@
 #include "launcher.h"
 #include "appfs.h"
-#include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -23,6 +22,7 @@
 #include "settings.h"
 #include "ui.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "launcher";
@@ -43,8 +43,21 @@ static lv_group_t *input_group = NULL;
 static lv_obj_t *main_screen = NULL;
 static int32_t brightness = 70;
 static int32_t volume = 25;
-static bool wifi_enabled = false;
 static bool wifi_initialized = false;
+static int wifi_mode = LAUNCHER_WIFI_OFF;
+static bool wifi_started = false;
+static char wifi_ap_password[65] = ESPLAY_WIFI_PASS_DEFAULT;
+static char wifi_sta_ssid[33] = {0};
+static char wifi_sta_password[65] = {0};
+static bool sta_connected = false;
+static bool sta_connecting = false;
+static char sta_ip[16] = {0};
+static bool file_server_enabled = true;
+static volatile bool scan_done_event = false;
+static bool scan_in_progress = false;
+static launcher_wifi_scan_entry_t scan_results[LAUNCHER_WIFI_MAX_SCAN];
+static int scan_result_count = 0;
+static wifi_ap_record_t scan_records[LAUNCHER_WIFI_MAX_SCAN];
 static bool sdcard_ready = false;
 static uint32_t last_key = 0;
 static volatile bool screenshot_invalidated = false;
@@ -76,28 +89,39 @@ void launcher_volume_set(int32_t value) {
   settings_save(SettingAudioVolume, volume);
 }
 
-bool launcher_wifi_get(void) { return wifi_enabled; }
 bool launcher_sdcard_mounted(void) { return sdcard_ready; }
 
-const char *launcher_version(void) {
-  const esp_app_desc_t *desc = esp_app_get_description();
-  if (desc && desc->version[0] != '\0')
-    return desc->version;
-  return "3.0";
-}
+const char *launcher_version(void) { return "v3.0"; }
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
-  if (event_id == WIFI_EVENT_AP_STACONNECTED) {
-    wifi_event_ap_staconnected_t *event =
-        (wifi_event_ap_staconnected_t *)event_data;
-    ESP_LOGI(TAG, "station " MACSTR " join, AID=%d", MAC2STR(event->mac),
-             event->aid);
-  } else if (event_id == WIFI_EVENT_AP_STADISCONNECTED) {
-    wifi_event_ap_stadisconnected_t *event =
-        (wifi_event_ap_stadisconnected_t *)event_data;
-    ESP_LOGI(TAG, "station " MACSTR " leave, AID=%d, reason=%d",
-             MAC2STR(event->mac), event->aid, event->reason);
+  if (event_base == WIFI_EVENT) {
+    if (event_id == WIFI_EVENT_AP_STACONNECTED) {
+      wifi_event_ap_staconnected_t *event =
+          (wifi_event_ap_staconnected_t *)event_data;
+      ESP_LOGI(TAG, "station " MACSTR " join, AID=%d", MAC2STR(event->mac),
+               event->aid);
+    } else if (event_id == WIFI_EVENT_AP_STADISCONNECTED) {
+      wifi_event_ap_stadisconnected_t *event =
+          (wifi_event_ap_stadisconnected_t *)event_data;
+      ESP_LOGI(TAG, "station " MACSTR " leave, AID=%d, reason=%d",
+               MAC2STR(event->mac), event->aid, event->reason);
+    } else if (event_id == WIFI_EVENT_STA_DISCONNECTED) {
+      wifi_event_sta_disconnected_t *event =
+          (wifi_event_sta_disconnected_t *)event_data;
+      ESP_LOGW(TAG, "Wi-Fi STA disconnected (reason %d)", event->reason);
+      sta_connected = false;
+      sta_connecting = false;
+      sta_ip[0] = '\0';
+    } else if (event_id == WIFI_EVENT_SCAN_DONE) {
+      scan_done_event = true;
+    }
+  } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+    ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+    esp_ip4addr_ntoa(&event->ip_info.ip, sta_ip, sizeof(sta_ip));
+    sta_connected = true;
+    sta_connecting = false;
+    ESP_LOGI(TAG, "Wi-Fi STA got IP: %s", sta_ip);
   }
 }
 
@@ -128,6 +152,8 @@ static esp_err_t wifi_init_once(void) {
 
   if (!esp_netif_create_default_wifi_ap())
     return ESP_FAIL;
+  if (!esp_netif_create_default_wifi_sta())
+    return ESP_FAIL;
 
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   err = esp_wifi_init(&cfg);
@@ -139,42 +165,8 @@ static esp_err_t wifi_init_once(void) {
   if (err != ESP_OK)
     return err;
 
-  wifi_config_t wifi_config = {
-      .ap =
-          {
-              .ssid = ESPLAY_WIFI_SSID,
-              .ssid_len = strlen(ESPLAY_WIFI_SSID),
-              .channel = ESPLAY_WIFI_CHANNEL,
-              .password = ESPLAY_WIFI_PASS,
-              .max_connection = ESPLAY_MAX_STA_CONN,
-#ifdef CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT
-              .authmode = WIFI_AUTH_WPA3_PSK,
-              .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
-#else
-              .authmode = WIFI_AUTH_WPA2_PSK,
-#endif
-              .pmf_cfg =
-                  {
-                      .required = true,
-                  },
-#ifdef CONFIG_ESP_WIFI_BSS_MAX_IDLE_SUPPORT
-              .bss_max_idle_cfg =
-                  {
-                      .period = WIFI_AP_DEFAULT_MAX_IDLE_PERIOD,
-                      .protected_keep_alive = 1,
-                  },
-#endif
-              .gtk_rekey_interval = ESPLAY_GTK_REKEY_INTERVAL,
-          },
-  };
-  if (strlen(ESPLAY_WIFI_PASS) == 0)
-    wifi_config.ap.authmode = WIFI_AUTH_OPEN;
-
-  err = esp_wifi_set_mode(WIFI_MODE_AP);
-  if (err != ESP_OK)
-    return err;
-
-  err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
+  err = esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                            &wifi_event_handler, NULL, NULL);
   if (err != ESP_OK)
     return err;
 
@@ -182,36 +174,278 @@ static esp_err_t wifi_init_once(void) {
   return ESP_OK;
 }
 
-static esp_err_t wifi_apply(bool enable) {
+static esp_err_t wifi_apply_mode(int mode) {
   esp_err_t err = wifi_init_once();
   if (err != ESP_OK)
     return err;
 
-  if (enable) {
-    err = esp_wifi_start();
-  } else {
+  if (wifi_started) {
     err = esp_wifi_stop();
-    if (err == ESP_ERR_WIFI_NOT_STARTED || err == ESP_ERR_WIFI_NOT_INIT)
-      err = ESP_OK;
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED)
+      return err;
+    wifi_started = false;
   }
-  if (err == ESP_OK)
-    wifi_enabled = enable;
-  return err;
+
+  scan_in_progress = false;
+  scan_done_event = false;
+  sta_connected = false;
+  sta_connecting = false;
+  sta_ip[0] = '\0';
+
+  if (mode == LAUNCHER_WIFI_OFF) {
+    err = esp_wifi_set_mode(WIFI_MODE_NULL);
+    if (err == ESP_OK)
+      wifi_mode = LAUNCHER_WIFI_OFF;
+    return err;
+  }
+
+  wifi_config_t wifi_config = {0};
+
+  if (mode == LAUNCHER_WIFI_AP) {
+    strlcpy((char *)wifi_config.ap.ssid, ESPLAY_WIFI_SSID,
+            sizeof(wifi_config.ap.ssid));
+    wifi_config.ap.ssid_len = strlen(ESPLAY_WIFI_SSID);
+    wifi_config.ap.channel = ESPLAY_WIFI_CHANNEL;
+    wifi_config.ap.max_connection = ESPLAY_MAX_STA_CONN;
+#ifdef CONFIG_ESP_WIFI_BSS_MAX_IDLE_SUPPORT
+    wifi_config.ap.bss_max_idle_cfg.period = WIFI_AP_DEFAULT_MAX_IDLE_PERIOD;
+    wifi_config.ap.bss_max_idle_cfg.protected_keep_alive = 1;
+#endif
+    wifi_config.ap.gtk_rekey_interval = ESPLAY_GTK_REKEY_INTERVAL;
+
+    size_t pass_len = strlen(wifi_ap_password);
+    if (pass_len >= 8 && pass_len <= 63) {
+      strlcpy((char *)wifi_config.ap.password, wifi_ap_password,
+              sizeof(wifi_config.ap.password));
+#ifdef CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT
+      wifi_config.ap.authmode = WIFI_AUTH_WPA3_PSK;
+      wifi_config.ap.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+#else
+      wifi_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+#endif
+      wifi_config.ap.pmf_cfg.required = true;
+    } else {
+      wifi_config.ap.authmode = WIFI_AUTH_OPEN;
+      wifi_config.ap.pmf_cfg.required = false;
+    }
+
+    err = esp_wifi_set_mode(WIFI_MODE_AP);
+    if (err != ESP_OK)
+      return err;
+    err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
+    if (err != ESP_OK)
+      return err;
+    err = esp_wifi_start();
+    if (err != ESP_OK)
+      return err;
+    wifi_started = true;
+    wifi_mode = LAUNCHER_WIFI_AP;
+    ESP_LOGI(TAG, "Wi-Fi AP started (SSID: %s)", ESPLAY_WIFI_SSID);
+    return ESP_OK;
+  }
+
+  if (mode == LAUNCHER_WIFI_STA) {
+    wifi_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    wifi_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wifi_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    wifi_config.sta.pmf_cfg.capable = true;
+    wifi_config.sta.pmf_cfg.required = false;
+    if (wifi_sta_ssid[0]) {
+      strlcpy((char *)wifi_config.sta.ssid, wifi_sta_ssid,
+              sizeof(wifi_config.sta.ssid));
+      strlcpy((char *)wifi_config.sta.password, wifi_sta_password,
+              sizeof(wifi_config.sta.password));
+    }
+
+    err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err != ESP_OK)
+      return err;
+    err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    if (err != ESP_OK)
+      return err;
+    err = esp_wifi_start();
+    if (err != ESP_OK)
+      return err;
+    wifi_started = true;
+    wifi_mode = LAUNCHER_WIFI_STA;
+    if (wifi_sta_ssid[0]) {
+      sta_connecting = true;
+      err = esp_wifi_connect();
+      if (err != ESP_OK) {
+        sta_connecting = false;
+        return err;
+      }
+      ESP_LOGI(TAG, "Wi-Fi STA connecting to '%s'", wifi_sta_ssid);
+    }
+    return ESP_OK;
+  }
+
+  return ESP_ERR_INVALID_ARG;
+}
+
+bool launcher_wifi_get(void) { return wifi_mode != LAUNCHER_WIFI_OFF; }
+
+int launcher_wifi_mode_get(void) { return wifi_mode; }
+
+bool launcher_wifi_mode_set(int mode) {
+  if (mode < LAUNCHER_WIFI_OFF || mode > LAUNCHER_WIFI_STA)
+    return false;
+
+  esp_err_t err = wifi_apply_mode(mode);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Wi-Fi mode %d failed: %s", mode, esp_err_to_name(err));
+    return false;
+  }
+  settings_save(SettingWifiMode, mode);
+  settings_save(SettingWifi, mode != LAUNCHER_WIFI_OFF ? 1 : 0);
+  return true;
 }
 
 bool launcher_wifi_toggle(void) {
-  bool target = !wifi_enabled;
-  esp_err_t err = wifi_apply(target);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "Wi-Fi %s failed: %s", target ? "start" : "stop",
-             esp_err_to_name(err));
-    ui_show_error("Wi-Fi Error", esp_err_to_name(err));
-    return wifi_enabled;
+  int next = (wifi_mode == LAUNCHER_WIFI_OFF) ? LAUNCHER_WIFI_AP
+                                               : LAUNCHER_WIFI_OFF;
+  return launcher_wifi_mode_set(next) && next != LAUNCHER_WIFI_OFF;
+}
+
+const char *launcher_wifi_ap_password(void) { return wifi_ap_password; }
+
+bool launcher_wifi_ap_password_set(const char *password) {
+  if (!password)
+    return false;
+  size_t len = strlen(password);
+  if (len > 63 || (len > 0 && len < 8))
+    return false;
+
+  strlcpy(wifi_ap_password, password, sizeof(wifi_ap_password));
+  settings_save_str(SettingWifiPass, wifi_ap_password);
+
+  if (wifi_mode == LAUNCHER_WIFI_AP) {
+    esp_err_t err = wifi_apply_mode(LAUNCHER_WIFI_AP);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Apply AP password failed: %s", esp_err_to_name(err));
+      return false;
+    }
   }
-  settings_save(SettingWifi, wifi_enabled ? 1 : 0);
-  ESP_LOGI(TAG, "Wi-Fi AP %s (SSID: %s)", wifi_enabled ? "started" : "stopped",
-           ESPLAY_WIFI_SSID);
-  return wifi_enabled;
+  return true;
+}
+
+const char *launcher_wifi_sta_ssid(void) { return wifi_sta_ssid; }
+const char *launcher_wifi_sta_password(void) { return wifi_sta_password; }
+
+bool launcher_wifi_sta_connect(const char *ssid, const char *password) {
+  if (!ssid || !password)
+    return false;
+  size_t ssid_len = strlen(ssid);
+  size_t pass_len = strlen(password);
+  if (ssid_len == 0 || ssid_len > 32)
+    return false;
+  if (pass_len > 63 || (pass_len > 0 && pass_len < 8))
+    return false;
+
+  strlcpy(wifi_sta_ssid, ssid, sizeof(wifi_sta_ssid));
+  strlcpy(wifi_sta_password, password, sizeof(wifi_sta_password));
+  settings_save_str(SettingWifiSsid, wifi_sta_ssid);
+  settings_save_str(SettingWifiStaPass, wifi_sta_password);
+
+  esp_err_t err = wifi_apply_mode(LAUNCHER_WIFI_STA);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Wi-Fi STA connect failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  settings_save(SettingWifiMode, LAUNCHER_WIFI_STA);
+  settings_save(SettingWifi, 1);
+  return true;
+}
+
+bool launcher_wifi_sta_connected(void) { return sta_connected; }
+bool launcher_wifi_sta_connecting(void) { return sta_connecting; }
+const char *launcher_wifi_sta_ip(void) { return sta_ip; }
+
+bool launcher_wifi_scan_start(void) {
+  if (wifi_mode != LAUNCHER_WIFI_STA || !wifi_started)
+    return false;
+  if (scan_in_progress && scan_done_event)
+    launcher_wifi_scan_poll();
+  if (scan_in_progress)
+    return false;
+
+  scan_done_event = false;
+  scan_result_count = 0;
+  scan_in_progress = true;
+  esp_err_t err = esp_wifi_scan_start(NULL, false);
+  if (err != ESP_OK) {
+    scan_in_progress = false;
+    ESP_LOGE(TAG, "Wi-Fi scan start failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  return true;
+}
+
+bool launcher_wifi_scan_in_progress(void) { return scan_in_progress; }
+
+bool launcher_wifi_scan_poll(void) {
+  if (!scan_in_progress || !scan_done_event)
+    return false;
+
+  scan_done_event = false;
+  uint16_t count = LAUNCHER_WIFI_MAX_SCAN;
+  esp_err_t err = esp_wifi_scan_get_ap_records(&count, scan_records);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "Wi-Fi scan get records failed: %s", esp_err_to_name(err));
+    count = 0;
+  }
+
+  scan_result_count = 0;
+  for (uint16_t i = 0; i < count && scan_result_count < LAUNCHER_WIFI_MAX_SCAN;
+       i++) {
+    if (scan_records[i].ssid[0] == '\0')
+      continue;
+    launcher_wifi_scan_entry_t *entry = &scan_results[scan_result_count];
+    memset(entry, 0, sizeof(*entry));
+    strlcpy(entry->ssid, (const char *)scan_records[i].ssid,
+            sizeof(entry->ssid));
+    entry->rssi = scan_records[i].rssi;
+    entry->authmode = scan_records[i].authmode;
+    scan_result_count++;
+  }
+  scan_in_progress = false;
+  return true;
+}
+
+int launcher_wifi_scan_results(launcher_wifi_scan_entry_t *out, int max) {
+  if (!out || max <= 0)
+    return 0;
+  int count = scan_result_count < max ? scan_result_count : max;
+  if (count > 0)
+    memcpy(out, scan_results, (size_t)count * sizeof(*out));
+  return count;
+}
+
+bool launcher_fileserver_get(void) { return file_server_enabled; }
+
+bool launcher_fileserver_toggle(void) {
+  bool target = !file_server_enabled;
+  esp_err_t err;
+  if (target) {
+    err = start_file_server("/sd");
+    if (err == ESP_ERR_INVALID_STATE)
+      err = ESP_OK;
+  } else {
+    err = stop_file_server();
+    if (err == ESP_ERR_INVALID_STATE)
+      err = ESP_OK;
+  }
+
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "File server %s failed: %s", target ? "start" : "stop",
+             esp_err_to_name(err));
+    return file_server_enabled;
+  }
+
+  file_server_enabled = target;
+  settings_save(SettingFileServer, file_server_enabled ? 1 : 0);
+  ESP_LOGI(TAG, "File server %s", file_server_enabled ? "enabled" : "disabled");
+  return file_server_enabled;
 }
 
 void launcher_launch_app(const char *name, appfs_handle_t fd) {
@@ -318,11 +552,45 @@ static void load_settings(void) {
     settings_save(SettingAudioVolume, volume);
   }
 
-  if (settings_load(SettingWifi, &value) == 0) {
-    wifi_enabled = (value != 0);
+  if (settings_load(SettingWifiMode, &value) == 0 && value >= 0 &&
+      value <= LAUNCHER_WIFI_STA) {
+    wifi_mode = value;
+  } else if (settings_load(SettingWifi, &value) == 0) {
+    wifi_mode = (value != 0) ? LAUNCHER_WIFI_AP : LAUNCHER_WIFI_OFF;
+    settings_save(SettingWifiMode, wifi_mode);
   } else {
-    wifi_enabled = true;
+    wifi_mode = LAUNCHER_WIFI_AP;
+    settings_save(SettingWifiMode, wifi_mode);
     settings_save(SettingWifi, 1);
+  }
+
+  if (settings_load(SettingFileServer, &value) == 0) {
+    file_server_enabled = (value != 0);
+  } else {
+    file_server_enabled = true;
+    settings_save(SettingFileServer, 1);
+  }
+
+  char *str = settings_load_str(SettingWifiPass);
+  if (str) {
+    size_t len = strlen(str);
+    if (len <= 63)
+      strlcpy(wifi_ap_password, str, sizeof(wifi_ap_password));
+    free(str);
+  }
+
+  str = settings_load_str(SettingWifiSsid);
+  if (str) {
+    if (strlen(str) <= 32)
+      strlcpy(wifi_sta_ssid, str, sizeof(wifi_sta_ssid));
+    free(str);
+  }
+
+  str = settings_load_str(SettingWifiStaPass);
+  if (str) {
+    if (strlen(str) <= 63)
+      strlcpy(wifi_sta_password, str, sizeof(wifi_sta_password));
+    free(str);
   }
 }
 
@@ -384,19 +652,22 @@ static void init_network(void) {
   if (err != ESP_OK)
     ESP_LOGW(TAG, "Network stack init failed: %s", esp_err_to_name(err));
 
-  err = start_file_server("/sd");
-  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
-    ESP_LOGW(TAG, "File server start failed: %s", esp_err_to_name(err));
+  if (file_server_enabled) {
+    err = start_file_server("/sd");
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+      ESP_LOGW(TAG, "File server start failed: %s", esp_err_to_name(err));
+  }
 
-  if (wifi_enabled) {
-    err = wifi_apply(true);
+  if (wifi_mode != LAUNCHER_WIFI_OFF) {
+    int target_mode = wifi_mode;
+    err = wifi_apply_mode(target_mode);
     if (err != ESP_OK) {
-      ESP_LOGE(TAG, "Wi-Fi AP start failed: %s", esp_err_to_name(err));
-      wifi_enabled = false;
+      ESP_LOGE(TAG, "Wi-Fi mode %d start failed: %s", target_mode,
+               esp_err_to_name(err));
+      wifi_mode = LAUNCHER_WIFI_OFF;
       ui_show_error("Wi-Fi Error", esp_err_to_name(err));
     } else {
-      ESP_LOGI(TAG, "Wi-Fi AP started: SSID %s, http://192.168.4.1",
-               ESPLAY_WIFI_SSID);
+      ESP_LOGI(TAG, "Wi-Fi started in mode %d", target_mode);
     }
   }
 }

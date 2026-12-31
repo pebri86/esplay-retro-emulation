@@ -46,6 +46,7 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
   - **Off** mode to disable Wi-Fi.
   - On-screen keyboard navigated with the gamepad (D-pad, A select, B cancel) for editing the hotspot password and STA password; supports letters, digits, symbols, Shift, Space, Delete and Clear.
   - Connection info card showing status, SSID, IP address and web UI URL (STA IP / `http://<ip>` when connected, or `http://192.168.4.1` in hotspot mode).
+  - Top bar status indicators for Wi-Fi (Off/Hotspot/connecting/connected) and file server on/off next to the battery percentage.
 - Built-in responsive web file manager (can be toggled on/off from **Settings > Wi-Fi > File Server**):
   - Hotspot mode: connect to `ESPLAY` (default password `esplay123!`) and open `http://192.168.4.1`.
   - STA mode: connect to an available network and open the displayed `http://<ip>` URL.
@@ -65,6 +66,18 @@ The screenshot above is captured from the ESPlay Launcher 3.0 running on the dev
 | Settings | Battery |
 | --- | --- |
 | <img src="docs/settings.png" width="260" alt="Settings"> | <img src="docs/bat.png" width="260" alt="Battery"> |
+
+#### Wi-Fi settings, network scan and on-screen keyboard
+
+The new Wi-Fi menu adds configurable hotspot/STA modes, a connection info card, a file server toggle, network scanning and a gamepad-driven on-screen keyboard:
+
+| Wi-Fi settings | Wi-Fi network scan | Password keyboard |
+| --- | --- | --- |
+| <img src="docs/wifi.png" width="260" alt="Wi-Fi settings with connection info"> | <img src="docs/wifi-list.png" width="260" alt="Wi-Fi network scan list"> | <img src="docs/wifi-password.png" width="260" alt="On-screen Wi-Fi password keyboard"> |
+
+- **Wi-Fi settings** (`docs/wifi.png`): shows the live connection card (Status, SSID, IP Address, Web UI URL) at the top, followed by **Wi-Fi Mode** (Off / Hotspot / Connect), **Hotspot Password** (default `esplay123!`, editable, empty for open), **Wi-Fi Networks** (opens the scan list), and **File Server** on/off. The top bar also shows Wi-Fi and file server status indicators next to the battery percentage.
+- **Wi-Fi network scan** (`docs/wifi-list.png`): lists nearby access points with security icon and signal strength (`dBm`). **A** connects to the selected network (opens the password keyboard for secured networks), **B** goes back, and **Refresh** rescans.
+- **Password keyboard** (`docs/wifi-password.png`): navigated with the gamepad — D-pad moves between keys, **A** selects, **B** cancels, **OK** confirms, **Shift** toggles case, `123#` switches to symbols, **Del** deletes, **Clear** empties the field, and **Space** inserts a space.
 
 #### Web File Manager / AppFS installer
 

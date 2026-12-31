@@ -147,6 +147,7 @@ static lv_group_t *group = NULL;
 static lv_obj_t *content = NULL;
 static lv_obj_t *title_label = NULL;
 static lv_obj_t *wifi_label = NULL;
+static lv_obj_t *fileserver_label = NULL;
 static lv_obj_t *battery_icon = NULL;
 static lv_obj_t *battery_text = NULL;
 static lv_obj_t *hint_label = NULL;
@@ -171,6 +172,7 @@ static bool initialized = false;
 static int last_battery_pct = -1;
 static int last_battery_state = -1;
 static int last_wifi_state = -1;
+static int last_fileserver_state = -1;
 
 static lv_style_t st_card;
 static lv_style_t st_card_focus;
@@ -355,26 +357,48 @@ static const char *battery_symbol(int pct, bool charging) {
 }
 
 static void update_status_icons(bool force) {
-  if (!initialized || !wifi_label || !battery_icon || !battery_text)
+  if (!initialized || !wifi_label || !fileserver_label || !battery_icon ||
+      !battery_text)
     return;
 
-  bool wifi = launcher_wifi_get();
+  int mode = launcher_wifi_mode_get();
+  int wifi_state = 0;
+  uint32_t wifi_color = COL_TEXT_MUTED;
+  if (mode == LAUNCHER_WIFI_AP) {
+    wifi_state = 1;
+    wifi_color = COL_ACCENT;
+  } else if (mode == LAUNCHER_WIFI_STA) {
+    if (launcher_wifi_sta_connected()) {
+      wifi_state = 2;
+      wifi_color = COL_SUCCESS;
+    } else if (launcher_wifi_sta_connecting()) {
+      wifi_state = 3;
+      wifi_color = COL_WARN;
+    } else {
+      wifi_state = 1;
+      wifi_color = COL_ACCENT;
+    }
+  }
+  bool fs = launcher_fileserver_get();
+
   battery_state bat = {0};
   bool ok = battery_level_read(&bat);
   int pct = ok ? bat.percentage : 0;
   int st = ok ? (int)bat.state : -1;
 
-  if (!force && last_wifi_state == (wifi ? 1 : 0) && last_battery_pct == pct &&
+  if (!force && last_wifi_state == wifi_state &&
+      last_fileserver_state == (fs ? 1 : 0) && last_battery_pct == pct &&
       last_battery_state == st)
     return;
 
-  last_wifi_state = wifi ? 1 : 0;
+  last_wifi_state = wifi_state;
+  last_fileserver_state = fs ? 1 : 0;
   last_battery_pct = pct;
   last_battery_state = st;
 
-  lv_obj_set_style_text_color(wifi_label,
-                              lv_color_hex(wifi ? COL_ACCENT : COL_TEXT_MUTED),
-                              0);
+  lv_obj_set_style_text_color(wifi_label, lv_color_hex(wifi_color), 0);
+  lv_obj_set_style_text_color(
+      fileserver_label, lv_color_hex(fs ? COL_SUCCESS : COL_TEXT_MUTED), 0);
 
   bool charging = ok && (bat.state == CHARGING);
   lv_label_set_text(battery_icon, battery_symbol(pct, charging));
@@ -407,7 +431,7 @@ static void build_chrome(const char *title, const char *hint) {
 
   lv_obj_t *status_row = lv_obj_create(topbar);
   lv_obj_remove_flag(status_row, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_size(status_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_size(status_row, 100, 20);
   lv_obj_set_style_bg_opa(status_row, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(status_row, 0, 0);
   lv_obj_set_style_pad_all(status_row, 0, 0);
@@ -417,6 +441,8 @@ static void build_chrome(const char *title, const char *hint) {
                         LV_FLEX_ALIGN_CENTER);
 
   wifi_label = make_label(status_row, LV_SYMBOL_WIFI, FONT_BASE, COL_TEXT_MUTED);
+  fileserver_label =
+      make_label(status_row, LV_SYMBOL_UPLOAD, FONT_BASE, COL_TEXT_MUTED);
   battery_icon =
       make_label(status_row, LV_SYMBOL_BATTERY_FULL, FONT_BASE, COL_TEXT);
   battery_text = make_label(status_row, "--%", FONT_SMALL, COL_TEXT_MUTED);
@@ -689,6 +715,7 @@ static void setting_row_event_cb(lv_event_t *e) {
       } else if (ctx->id == SETTING_FILESERVER) {
         launcher_fileserver_toggle();
         refresh_wifi_rows();
+        update_status_icons(true);
       }
     }
   } else if (code == LV_EVENT_CLICKED) {
@@ -709,6 +736,7 @@ static void setting_row_event_cb(lv_event_t *e) {
     case SETTING_FILESERVER:
       launcher_fileserver_toggle();
       refresh_wifi_rows();
+      update_status_icons(true);
       break;
     case SETTING_STORAGE:
       ui_navigate(UI_PAGE_STORAGE);
@@ -1652,6 +1680,7 @@ static void show_keyboard(const char *title, const char *initial,
   content = NULL;
   title_label = NULL;
   wifi_label = NULL;
+  fileserver_label = NULL;
   battery_icon = NULL;
   battery_text = NULL;
   hint_label = NULL;
@@ -2152,6 +2181,7 @@ void ui_init(lv_obj_t *screen_arg, lv_group_t *group_arg) {
   last_battery_pct = -1;
   last_battery_state = -1;
   last_wifi_state = -1;
+  last_fileserver_state = -1;
   ui_navigate(UI_PAGE_HOME);
 }
 
